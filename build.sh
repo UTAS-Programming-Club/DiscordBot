@@ -1,8 +1,8 @@
 #!/usr/bin/env sh
 set -eu
 
-export PREFIX=$PWD/out
-export PKG_CONFIG_PATH=$PREFIX/lib/pkgconfig/:$PREFIX/lib64/pkgconfig/:${PKG_CONFIG_PATH:=}
+export PREFIX="$PWD/out"
+export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig/:$PREFIX/lib64/pkgconfig/:${PKG_CONFIG_PATH:=}"
 
 if [ ! -f out/lib/libgmp.a ]; then
   mkdir -p third_party/gmp/
@@ -36,13 +36,13 @@ if [ ! -f out/lib/libgnutls.a ]; then
 fi
 
 if [ ! -f out/lib/libmicrohttpd.a ]; then
-  #mkdir -p third_party/libmicrohttpd/
-  #wget --show-progress --progress=bar:force:noscroll https://mirrors.middlendian.com/gnu/libmicrohttpd/libmicrohttpd-1.0.9.tar.gz
-  #tar -xf libmicrohttpd-1.0.9.tar.gz -C third_party/libmicrohttpd/ --strip-components=1
-  #rm libmicrohttpd-1.0.9.tar.gz
-  #(cd third_party/libmicrohttpd/ && ./configure --prefix=$PWD/../../out/ --disable-curl --disable-doc --disable-examples --disable-shared --disable-tools)
-  #make -C third_party/libmicrohttpd/
-  #make -C third_party/libmicrohttpd/ install
+  mkdir -p third_party/libmicrohttpd/
+  wget --show-progress --progress=bar:force:noscroll https://mirrors.middlendian.com/gnu/libmicrohttpd/libmicrohttpd-1.0.9.tar.gz
+  tar -xf libmicrohttpd-1.0.9.tar.gz -C third_party/libmicrohttpd/ --strip-components=1
+  rm libmicrohttpd-1.0.9.tar.gz
+  (cd third_party/libmicrohttpd/ && ./configure --prefix=$PWD/../../out/ --disable-curl --disable-doc --disable-examples --disable-shared --disable-tools)
+  make -C third_party/libmicrohttpd/
+  make -C third_party/libmicrohttpd/ install
   true
 fi
 
