@@ -1,0 +1,3 @@
+[submodule "third_party/cws"]
+	path = third_party/cws
+	url = https://github.com/tsoding/cws.git
