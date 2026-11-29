@@ -2,8 +2,7 @@
 set -eu
 
 export PREFIX=$PWD/out
-# TODO: Figure out which of PKG_CONFIG_PATH and --with-libnettle-prefix is needed (if any)
-export PKG_CONFIG_PATH=$PREFIX/lib/pkgconfig/
+export PKG_CONFIG_PATH=$PREFIX/lib/pkgconfig/:$PREFIX/lib64/pkgconfig/
 
 if [ ! -f out/lib/libgmp.a ]; then
   mkdir -p third_party/gmp/
@@ -15,24 +14,23 @@ if [ ! -f out/lib/libgmp.a ]; then
   make -C third_party/gmp/ install
 fi
 
-# TODO: Get libgnutls building with new versions of nettle
-if [ ! -f out/lib/libnettle.a ]; then
+# TODO: Check if 4.0 can be used
+if [ ! -f out/lib64/libnettle.a ]; then
   mkdir -p third_party/nettle/
-  wget --show-progress --progress=bar:force:noscroll https://ftp.gnu.org/gnu/nettle/nettle-2.5.tar.gz
-  tar -xf nettle-2.5.tar.gz -C third_party/nettle/ --strip-components=1
-  rm nettle-2.5.tar.gz
+  wget --show-progress --progress=bar:force:noscroll https://mirrors.middlendian.com/gnu/nettle/nettle-3.10.tar.gz
+  tar -xf nettle-3.10.tar.gz -C third_party/nettle/ --strip-components=1
+  rm nettle-3.10.tar.gz
   (cd third_party/nettle/ && ./configure --prefix=$PREFIX/ --disable-documentation --disable-shared)
   make -C third_party/nettle/
   make -C third_party/nettle/ install
-  mv $PREFIX/lib64/* $PREFIX/lib64/
 fi
 
 if [ ! -f out/lib/libgnutls.a ]; then
   mkdir -p third_party/gnutls/
-  wget --show-progress --progress=bar:force:noscroll https://mirrors.middlendian.com/gnu/gnutls/gnutls-3.1.5.tar.xz
-  tar -xf gnutls-3.1.5.tar.xz -C third_party/gnutls --strip-components=1
-  rm gnutls-3.1.5.tar.xz
-  (cd third_party/gnutls/ && ./configure --prefix=$PREFIX/ --with-libnettle-prefix=$PREFIX/ --disable-shared)
+  wget --show-progress --progress=bar:force:noscroll https://www.gnupg.org/ftp/gcrypt/gnutls/v3.7/gnutls-3.7.11.tar.xz
+  tar -xf gnutls-3.7.11.tar.xz -C third_party/gnutls --strip-components=1
+  rm gnutls-3.7.11.tar.xz
+  (cd third_party/gnutls/ && ./configure --prefix=$PREFIX/ --disable-shared --with-included-libtasn1 --with-included-unistring --without-p11-kit)
   make -C third_party/gnutls/
   make -C third_party/gnutls/ install
 fi
