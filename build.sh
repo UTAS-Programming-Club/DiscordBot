@@ -2,7 +2,7 @@
 set -eu
 
 export PREFIX=$PWD/out
-export PKG_CONFIG_PATH=$PREFIX/lib/pkgconfig/:$PREFIX/lib64/pkgconfig/
+export PKG_CONFIG_PATH=$PREFIX/lib/pkgconfig/:$PREFIX/lib64/pkgconfig/:${PKG_CONFIG_PATH:=}
 
 if [ ! -f out/lib/libgmp.a ]; then
   mkdir -p third_party/gmp/
