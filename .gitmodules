@@ -1,0 +1,6 @@
+[submodule "third_party/tinyhttp"]
+	path = third_party/tinyhttp
+	url = https://github.com/mendsley/tinyhttp.git
+[submodule "third_party/cJSON"]
+	path = third_party/cJSON
+	url = https://github.com/DaveGamble/cJSON.git

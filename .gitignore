@@ -1,3 +1,5 @@
 /test
 /out/
-/third_party/
+/third_party/gmp/
+/third_party/gnutls/
+/third_party/nettle/

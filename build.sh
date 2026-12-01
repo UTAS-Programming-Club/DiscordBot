@@ -6,6 +6,9 @@ export PREFIX="$PWD/out"
 export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig/:$PREFIX/lib64/pkgconfig/:${PKG_CONFIG_PATH:=}"
 export CFLAGS="${CFLAGS:-}"
 
+export AR="${AR:-ar}"
+export CC="${CC:-cc}"
+
 if [ ! -f out/lib/libgmp.a ]; then
   mkdir -p third_party/gmp/
   wget --show-progress --progress=bar:force:noscroll https://www.gmplib.org/download/gmp/gmp-6.3.0.tar.xz
@@ -37,15 +40,24 @@ if [ ! -f out/lib/libgnutls.a ]; then
   make -C third_party/gnutls/ install
 fi
 
-#if [ ! -f out/lib/libmicrohttpd.a ]; then
-#  mkdir -p third_party/libmicrohttpd/
-#  wget --show-progress --progress=bar:force:noscroll https://mirrors.middlendian.com/gnu/libmicrohttpd/libmicrohttpd-1.0.9.tar.gz
-#  tar -xf libmicrohttpd-1.0.9.tar.gz -C third_party/libmicrohttpd/ --strip-components=1
-#  rm libmicrohttpd-1.0.9.tar.gz
-#  (cd third_party/libmicrohttpd/ && ./configure --prefix="$PREFIX/" --disable-curl --disable-doc --disable-examples --disable-shared --disable-tools)
-#  make -C third_party/libmicrohttpd/
-#  make -C third_party/libmicrohttpd/ install
-#fi
+if [ ! -f out/lib/libtinyhttp.a ]; then
+  mkdir -p out/tmp/
+  # shellcheck disable=SC2086 # CFLAGS may contain spaces that should remain
+  $CC -std=c23 -Ithird_party/tinyhttp/ $CFLAGS third_party/tinyhttp/chunk.c -c -o out/tmp/chunk.o
+  # shellcheck disable=SC2086 # CFLAGS may contain spaces that should remain
+  $CC -std=c23 -Ithird_party/tinyhttp/ $CFLAGS third_party/tinyhttp/header.c -c -o out/tmp/header.o
+  # shellcheck disable=SC2086 # CFLAGS may contain spaces that should remain
+  $CC -std=c23 -Ithird_party/tinyhttp/ $CFLAGS third_party/tinyhttp/http.c -c -o out/tmp/http.o
+  $AR rcs out/lib/libtinyhttp.a out/tmp/chunk.o out/tmp/header.o out/tmp/http.o
+  cp third_party/tinyhttp/chunk.h third_party/tinyhttp/header.h third_party/tinyhttp/http.h out/include/
+fi
+
+if [ ! -f out/lib/libcJSON.a ]; then
+  # shellcheck disable=SC2086 # CFLAGS may contain spaces that should remain
+  $CC -std=c23 -Ithird_party/cJSON/ $CFLAGS third_party/cJSON/cJSON.c -c -o out/tmp/cJSON.o
+  $AR rcs out/lib/libcJSON.a out/tmp/cJSON.o
+  cp third_party/cJSON/cJSON.h out/include/
+fi
 
 # shellcheck disable=SC2086 # CFLAGS may contain spaces that should remain
-${CC:-cc} -std=c23 -Wall -Wextra -pedantic -I"$PREFIX/include" -L"$PREFIX/lib" -L"$PREFIX/lib64" ${CFLAGS:-} test.c -lgnutls -lhogweed -lnettle -lgmp -o test
+$CC -std=c23 -Wall -Wextra -pedantic -I"$PREFIX/include" -L"$PREFIX/lib" -L"$PREFIX/lib64" $CFLAGS test.c -lgnutls -lhogweed -lnettle -lgmp -ltinyhttp -lcJSON -o test

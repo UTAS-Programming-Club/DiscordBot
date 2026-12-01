@@ -10,42 +10,118 @@
 #include <sys/socket.h>     // for AF_INET, SOCK_STREAM, connect, sockaddr, socket
 #include <unistd.h>         // for close
 
+#include <http.h>
+
 static constexpr char DomainName[] = "discord.com";
 static constexpr size_t DomainNameLen = sizeof(DomainName) - 1;
 
 static constexpr char MSG[] =
-"GET /api/v10/users/@me/guilds HTTP/1.0\r\n"
+"GET /api/v10/users/@me/guilds HTTP/1.1\r\n"
 "Host: discord.com\r\n"
 "Authorization: Bot " TOKEN "\r\n"
 "\r\n";
 static constexpr size_t MSGLen = sizeof(MSG) - 1;
 
 
-static bool PrintResponse(gnutls_session_t *session) {
-  char buffer[2048];
-  int ret;
-  do {
-    ret = gnutls_record_recv(*session, buffer, sizeof(buffer) - 1);
-  } while (GNUTLS_E_AGAIN == ret || GNUTLS_E_INTERRUPTED == ret);
-  if (0 == ret) {
-    puts("Peer has closed the TLS connection\n");
-    return false;
-  } else if (0 > ret && 0 == gnutls_error_is_fatal(ret)) {
-    fprintf(stderr, "Warning: Receiving data failed(%i): %s\n", ret, gnutls_strerror(ret));
-  } else if (0 > ret) {
-    fprintf(stderr, "Error: Receiving data failed(%i): %s\n", ret, gnutls_strerror(ret));
-    return false;
-  }
+struct String {
+  size_t len;  // Character count
+  size_t size; // Allocation size
+  char *str;
+};
 
-  if (ret > 0) {
-    printf("- Received %d bytes:\n", ret);
-	for (int i = 0; ret > i; ++i) {
-	  fputc(buffer[i], stdout);
+static void *HttpResponseRealloc(void *const, void *const ptr, const int size) {
+  if (0 == size) {
+    free(ptr);
+    return nullptr;
+  }
+  return realloc(ptr, size);
+}
+
+// TODO: Make sure this is correct
+static void HttpResponseBody(void *const bodyPtr, const char *const chunk, const int len) {
+  struct String *body = bodyPtr;
+  const size_t newLen = body->len + len;
+  if (newLen >= body->size) {
+    const size_t newSize = newLen + 1024;
+    char *newStr = realloc(body->str, newLen + newSize);
+    // TODO: Improve
+    if (nullptr == newStr) {
+      return;
     }
-	fputs("\n", stdout);
+
+    body->str = newStr;
+    body->size = newSize;
   }
 
-  return true;
+  memcpy(body->str + body->len, chunk, len);
+  body->len = newLen;
+}
+
+static void HttpResponseHeader(
+  void *const, const char *const key, const int keyLen, const char *const value, const int valueLen
+) {
+  printf("Header: %.*s = %.*s\n", keyLen, key, valueLen, value);
+}
+
+static void HttpResponseCode(void *const, const int code) {
+  printf("Response code: %i\n", code);
+}
+
+static const struct http_funcs HttpResponseFuncs = {
+  HttpResponseRealloc,
+  HttpResponseBody,
+  HttpResponseHeader,
+  HttpResponseCode
+};
+
+static bool PrintResponse(gnutls_session_t *const session) {
+  bool result = false;
+
+  struct String body = {};
+  struct http_roundtripper rt;
+  http_init(&rt, HttpResponseFuncs, &body);
+
+  bool needChunk = true;
+  char buffer[2048];
+  while (needChunk) {
+    int ret;
+    do {
+      ret = gnutls_record_recv(*session, buffer, sizeof(buffer));
+    } while (GNUTLS_E_AGAIN == ret || GNUTLS_E_INTERRUPTED == ret);
+    if (0 == ret) {
+      fputs("Warning: Peer has closed the TLS connection\n", stderr);
+      goto free_rt;
+    } else if (0 > ret && 0 == gnutls_error_is_fatal(ret)) {
+      fprintf(stderr, "Warning: Receiving data failed(%i): %s\n", ret, gnutls_strerror(ret));
+    } else if (0 > ret) {
+      fprintf(stderr, "Error: Receiving data failed(%i): %s\n", ret, gnutls_strerror(ret));
+      goto free_rt;
+    }
+
+    const char *data = buffer;
+    while (needChunk && 0 < ret) {
+      int read;
+      needChunk = http_data(&rt, data, ret, &read);
+      ret -= read;
+      data += read;
+    }
+  }
+
+  if (http_iserror(&rt)) {
+    fprintf(stderr, "Error: Parsing data failed\n");
+    goto free_rt;
+  }
+
+  printf("Body:\n%.*s\n", (int)body.len, body.str);
+
+  result = true;
+
+free_rt:
+  http_free(&rt);
+
+  free(body.str);
+
+  return result;
 }
 
 int main() {
@@ -116,8 +192,8 @@ int main() {
     ret = gnutls_handshake(session);
   } while (GNUTLS_E_SUCCESS != ret && 0 == gnutls_error_is_fatal(ret));
   if (GNUTLS_E_SUCCESS != ret) {
-   fprintf(stderr, "Error: Handshake failed(%i): %s\n", ret, gnutls_strerror(ret));
-   goto close_socket;
+    fprintf(stderr, "Error: Handshake failed(%i): %s\n", ret, gnutls_strerror(ret));
+    goto close_socket;
   }
 
   do {
@@ -128,10 +204,6 @@ int main() {
     goto close_socket;
   }
 
-  if (!PrintResponse(&session)) {
-    goto close_socket;
-  }
-  putchar('\n');
   if (!PrintResponse(&session)) {
     goto close_socket;
   }
