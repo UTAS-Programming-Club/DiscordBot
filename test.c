@@ -15,12 +15,85 @@
 static constexpr char DomainName[] = "discord.com";
 static constexpr size_t DomainNameLen = sizeof(DomainName) - 1;
 
-static constexpr char MSG[] =
-"GET /api/v10/guilds/810048533603680307/members?limit=1000 HTTP/1.1\r\n"
-"Host: discord.com\r\n"
-"Authorization: Bot " TOKEN "\r\n"
-"\r\n";
-static constexpr size_t MSGLen = sizeof(MSG) - 1;
+static constexpr char GetRequestHeaders[] =
+  "GET %s HTTP/1.1\r\n"
+  "Host: discord.com\r\n"
+  "Authorization: Bot " TOKEN "\r\n"
+  "\r\n";
+
+static constexpr char PostRequestHeaders[] =
+  "POST %s HTTP/1.1\r\n"
+  "Host: discord.com\r\n"
+  "Authorization: Bot " TOKEN "\r\n"
+  "Content-Type: application/json\r\n"
+  "Content-Length: %zi\r\n"
+  "\r\n"
+  "%s";
+
+static constexpr char MessageJson[] =
+  "{\r\n"
+  "  \"content\": \"This is a test!\"\r\n"
+  "}\r\n";
+static constexpr size_t MessageJsonLen = sizeof(MessageJson) - 1;
+
+
+static bool SendRequest(
+  gnutls_session_t *const session, const char *const request, size_t requestLen
+) {
+  int ret;
+  do {
+    ret = gnutls_record_send(*session, request, requestLen);
+  } while (GNUTLS_E_AGAIN == ret || GNUTLS_E_INTERRUPTED == ret);
+  if (0 > ret) {
+    fprintf(stderr, "Error: Sending data failed(%i): %s\n", ret, gnutls_strerror(ret));
+    return false;
+  }
+
+  return true;
+}
+
+static bool SendGetRequest(gnutls_session_t *const session, const char *const url) {
+  int bufferLen = snprintf(nullptr, 0, GetRequestHeaders, url);
+  if (0 > bufferLen) {
+    return false;
+  }
+
+  char buffer[bufferLen + 1];
+  if (bufferLen != snprintf(buffer, sizeof(buffer), GetRequestHeaders, url)) {
+    return false;
+  }
+
+  return SendRequest(session, buffer, bufferLen);
+}
+
+static bool SendPostRequest(
+  gnutls_session_t *const session, const char *const url,
+  const char *const jsonBody, const size_t jsonBodyLen
+) {
+  int bufferLen = snprintf(nullptr, 0, PostRequestHeaders, url, jsonBodyLen, jsonBody);
+  if (0 > bufferLen) {
+    return false;
+  }
+
+  char buffer[bufferLen + 1];
+  if (bufferLen !=
+        snprintf(buffer, sizeof(buffer), PostRequestHeaders, url, jsonBodyLen, jsonBody)
+  ) {
+    return false;
+  }
+
+  int ret;
+  do {
+    ret = gnutls_record_send(*session, buffer, bufferLen);
+  } while (GNUTLS_E_AGAIN == ret || GNUTLS_E_INTERRUPTED == ret);
+  if (0 > ret) {
+    fprintf(stderr, "Error: Sending data failed(%i): %s\n", ret, gnutls_strerror(ret));
+    return false;
+  }
+
+  return true;
+}
+
 
 
 struct String {
@@ -250,13 +323,7 @@ int main() {
     goto close_socket;
   }
 
-  do {
-    ret = gnutls_record_send(session, MSG, MSGLen);
-  } while (GNUTLS_E_AGAIN == ret || GNUTLS_E_INTERRUPTED == ret);
-  if (0 > ret) {
-    fprintf(stderr, "Error: Sending data failed(%i): %s\n", ret, gnutls_strerror(ret));
-    goto close_socket;
-  }
+  SendGetRequest(&session, "/api/v10/guilds/810048533603680307/members?limit=1000");
 
   size_t bodyLen;
   const char *body = PrintResponse(&session, &bodyLen);
@@ -267,6 +334,16 @@ int main() {
   if (!ProcessBody(bodyLen, body)) {
     goto close_socket;
   }
+
+  SendPostRequest(
+    &session, "/api/v10/channels/1218088677700534272/messages", MessageJson, MessageJsonLen
+  );
+
+  body = PrintResponse(&session, &bodyLen);
+  if (nullptr == body) {
+    goto close_socket;
+  }
+  puts(body);
 
   if (GNUTLS_E_SUCCESS != gnutls_bye(session, GNUTLS_SHUT_RDWR)) {
     goto close_socket;
