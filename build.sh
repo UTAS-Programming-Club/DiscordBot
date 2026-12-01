@@ -1,4 +1,5 @@
 #!/usr/bin/env sh
+#shellcheck disable=SC2250 # $VAR to ${VAR} is overkill
 set -eu
 
 export PREFIX="$PWD/out"
@@ -9,18 +10,18 @@ if [ ! -f out/lib/libgmp.a ]; then
   wget --show-progress --progress=bar:force:noscroll https://www.gmplib.org/download/gmp/gmp-6.3.0.tar.xz
   tar -xf gmp-6.3.0.tar.xz -C third_party/gmp/ --strip-components=1
   rm gmp-6.3.0.tar.xz
-  (cd third_party/gmp/ && ./configure --prefix=$PREFIX/ --disable-shared)
+  (cd third_party/gmp/ && CFLAGS=-std=c17 ./configure --prefix="$PREFIX/" --disable-shared)
   make -C third_party/gmp/
   make -C third_party/gmp/ install
 fi
 
 # TODO: Check if 4.0 can be used
-if [ ! -f out/lib64/libnettle.a ]; then
+if [ ! -f out/lib/libnettle.a ] && [ ! -f out/lib64/libnettle.a ]; then
   mkdir -p third_party/nettle/
   wget --show-progress --progress=bar:force:noscroll https://mirrors.middlendian.com/gnu/nettle/nettle-3.10.tar.gz
   tar -xf nettle-3.10.tar.gz -C third_party/nettle/ --strip-components=1
   rm nettle-3.10.tar.gz
-  (cd third_party/nettle/ && ./configure --prefix=$PREFIX/ --disable-documentation --disable-shared)
+  (cd third_party/nettle/ && CFLAGS=-std=c17 ./configure --prefix="$PREFIX/" --with-include-path="$PREFIX/include/" --with-lib-path="$PREFIX/lib/" --disable-documentation --disable-shared)
   make -C third_party/nettle/
   make -C third_party/nettle/ install
 fi
@@ -30,7 +31,7 @@ if [ ! -f out/lib/libgnutls.a ]; then
   wget --show-progress --progress=bar:force:noscroll https://www.gnupg.org/ftp/gcrypt/gnutls/v3.7/gnutls-3.7.11.tar.xz
   tar -xf gnutls-3.7.11.tar.xz -C third_party/gnutls --strip-components=1
   rm gnutls-3.7.11.tar.xz
-  (cd third_party/gnutls/ && ./configure --prefix=$PREFIX/ --disable-shared --with-included-libtasn1 --with-included-unistring --without-p11-kit)
+  (cd third_party/gnutls/ && CFLAGS=-std=c17 LDFLAGS="-L$PREFIX/lib/" ./configure --prefix="$PREFIX/" --disable-doc --disable-shared --with-included-libtasn1 --with-included-unistring --without-p11-kit)
   make -C third_party/gnutls/
   make -C third_party/gnutls/ install
 fi
@@ -40,11 +41,11 @@ if [ ! -f out/lib/libmicrohttpd.a ]; then
   wget --show-progress --progress=bar:force:noscroll https://mirrors.middlendian.com/gnu/libmicrohttpd/libmicrohttpd-1.0.9.tar.gz
   tar -xf libmicrohttpd-1.0.9.tar.gz -C third_party/libmicrohttpd/ --strip-components=1
   rm libmicrohttpd-1.0.9.tar.gz
-  (cd third_party/libmicrohttpd/ && ./configure --prefix=$PWD/../../out/ --disable-curl --disable-doc --disable-examples --disable-shared --disable-tools)
+  (cd third_party/libmicrohttpd/ && ./configure --prefix="$PREFIX/" --disable-curl --disable-doc --disable-examples --disable-shared --disable-tools)
   make -C third_party/libmicrohttpd/
   make -C third_party/libmicrohttpd/ install
   true
 fi
 
-
-clang-23 -std=c23 -Wall -Wextra -pedantic test.c -o test
+# shellcheck disable=SC2086 # CFLAGS may contain spaces that should remain
+${CC:-cc} -std=c23 -Wall -Wextra -pedantic ${CFLAGS:-} test.c -o test
