@@ -1,22 +1,22 @@
 #define _DEFAULT_SOURCE
 
 #include <arpa/inet.h>      // for htons
+#include <cJSON.h>          // for cJSON, cJSON_GetObjectItemCaseSensitive, cJSON_IsString, cJSON_ArrayForEach, cJSON_Delete, cJSON_GetErrorPtr, cJSON_GetStringValue, cJSON_ParseWithLength
 #include <gnutls/gnutls.h>  // for GNUTLS_E_SUCCESS, gnutls_strerror, GNUTLS_E_AGAIN, GNUTLS_E_INTERRUPTED, gnutls_error_is_fatal, gnutls_session_t, GNUTLS_CLIENT, GNUTLS_CRD_CERTIFICATE, GNUTLS_DEFAULT_HANDSHAKE_TIMEOUT, GNUTLS_NAME_DNS, GNUTLS_SHUT_RDWR, gnutls_bye, gnutls_certificate_allocate_credentials, gnutls_certificate_credentials_t, gnutls_certificate_free_credentials, gnutls_certificate_set_x509_system_trust, gnutls_credentials_set, gnutls_deinit, gnutls_handshake, gnutls_handshake_set_timeout, gnutls_init, gnutls_record_recv, gnutls_record_send, gnutls_server_name_set, gnutls_session_set_verify_cert, gnutls_set_default_priority, gnutls_transport_set_int
+#include <http.h>           // for http_funcs, http_data, http_free, http_init, http_iserror, http_roundtripper
 #include <netdb.h>          // for addrinfo, freeaddrinfo, getaddrinfo
 #include <netinet/in.h>     // for sockaddr_in
-#include <stdio.h>          // for fprintf, stderr, size_t, stdout, fputc, fputs, printf, putchar, puts
-#include <stdlib.h>         // for EXIT_FAILURE, EXIT_SUCCESS
+#include <stdio.h>          // for stderr, size_t, fprintf, fputs, printf, puts
+#include <stdlib.h>         // for free, realloc, EXIT_FAILURE, EXIT_SUCCESS
 #include <string.h>         // for memcpy
 #include <sys/socket.h>     // for AF_INET, SOCK_STREAM, connect, sockaddr, socket
 #include <unistd.h>         // for close
-
-#include <http.h>
 
 static constexpr char DomainName[] = "discord.com";
 static constexpr size_t DomainNameLen = sizeof(DomainName) - 1;
 
 static constexpr char MSG[] =
-"GET /api/v10/users/@me/guilds HTTP/1.1\r\n"
+"GET /api/v10/guilds/810048533603680307/members?limit=1000 HTTP/1.1\r\n"
 "Host: discord.com\r\n"
 "Authorization: Bot " TOKEN "\r\n"
 "\r\n";
@@ -60,10 +60,12 @@ static void HttpResponseBody(void *const bodyPtr, const char *const chunk, const
 static void HttpResponseHeader(
   void *const, const char *const key, const int keyLen, const char *const value, const int valueLen
 ) {
+  // TODO: Use
   printf("Header: %.*s = %.*s\n", keyLen, key, valueLen, value);
 }
 
 static void HttpResponseCode(void *const, const int code) {
+  // TODO: Use
   printf("Response code: %i\n", code);
 }
 
@@ -74,7 +76,7 @@ static const struct http_funcs HttpResponseFuncs = {
   HttpResponseCode
 };
 
-static bool PrintResponse(gnutls_session_t *const session) {
+static const char *PrintResponse(gnutls_session_t *const session, size_t *strLen) {
   bool result = false;
 
   struct String body = {};
@@ -112,17 +114,69 @@ static bool PrintResponse(gnutls_session_t *const session) {
     goto free_rt;
   }
 
-  printf("Body:\n%.*s\n", (int)body.len, body.str);
-
   result = true;
 
 free_rt:
   http_free(&rt);
 
-  free(body.str);
+  if (!result) {
+    free(body.str);
+  }
+
+  *strLen = body.len;
+  return result ? body.str : nullptr;
+}
+
+
+#define JSON_CHECK(obj)                        \
+  if (nullptr == obj) {                        \
+    fputs("Error: Processing json\n", stderr); \
+    goto free_root;                            \
+  }
+
+static bool ProcessBody(size_t len, const char body[static len]) {
+  bool result = false;
+  cJSON *const rootObj = cJSON_ParseWithLength(body, len);
+  if (nullptr == rootObj) {
+    const char *const error = cJSON_GetErrorPtr();
+    if (nullptr == error) {
+      fprintf(stderr, "Error: Processing json: %s\n", error);
+    }
+    goto free_root;
+  }
+
+  const cJSON *guildObj;
+  cJSON_ArrayForEach(guildObj, rootObj) {
+    const cJSON *nameObj = cJSON_GetObjectItemCaseSensitive(guildObj, "nick");
+    JSON_CHECK(nameObj)
+
+    if (!cJSON_IsString(nameObj)) {
+      const cJSON *const userObj = cJSON_GetObjectItemCaseSensitive(guildObj, "user");
+      JSON_CHECK(userObj);
+
+      nameObj = cJSON_GetObjectItemCaseSensitive(userObj, "global_name");
+      JSON_CHECK(nameObj)
+
+      if (!cJSON_IsString(nameObj)) {
+        nameObj = cJSON_GetObjectItemCaseSensitive(userObj, "username");
+        JSON_CHECK(nameObj)
+      }
+    }
+
+    const char *const name = cJSON_GetStringValue(nameObj);
+    JSON_CHECK(name);
+
+    puts(name);
+  }
+
+  result = true;
+
+free_root:
+  cJSON_Delete(rootObj);
 
   return result;
 }
+
 
 int main() {
   int result = EXIT_FAILURE;
@@ -204,7 +258,13 @@ int main() {
     goto close_socket;
   }
 
-  if (!PrintResponse(&session)) {
+  size_t bodyLen;
+  const char *body = PrintResponse(&session, &bodyLen);
+  if (nullptr == body) {
+    goto close_socket;
+  }
+
+  if (!ProcessBody(bodyLen, body)) {
     goto close_socket;
   }
 
